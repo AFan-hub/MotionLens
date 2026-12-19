@@ -1,0 +1,45 @@
+# Linux kernel module
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.cmd
+Module.symvers
+modules.order
+.tmp_versions/
+
+# Device tree build
+*.dtbo
+
+# C/C++ build
+build/
+out/
+*.a
+*.so
+
+# Python
+__pycache__/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Experiment raw data
+experiments/**/logs/
+experiments/**/images/
+experiments/**/disk_test/
+experiments/**/results/*
+!experiments/**/results/baseline.csv
+
+# Video recordings
+*.mjpeg
+*.h264
+*.mp4
+*.yuv
+*.raw
+
+# Temporary files
+*.tmp
+*.swp
