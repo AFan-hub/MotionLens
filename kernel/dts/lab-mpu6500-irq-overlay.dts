@@ -1,0 +1,27 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2712";
+
+    fragment@0 {
+        target = <&i2c1>;
+
+        __overlay__ {
+            status = "okay";
+
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            mpu6500@68 {
+                compatible = "lab,mpu6050-study";
+
+                reg = <0x68>;
+
+                interrupt-gpios = <&rp1_gpio 25 0>;
+
+                status = "okay";
+            };
+        };
+    };
+};

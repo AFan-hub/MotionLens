@@ -43,3 +43,16 @@ experiments/**/results/*
 # Temporary files
 *.tmp
 *.swp
+
+# IMU tools
+/tools/imu/imu_tool
+/tools/imu/*.csv
+/tools/imu/*.log
+
+# Camera
+*.jpg
+*.mjpeg
+*.h264
+
+# Device tree
+*.dtbo
