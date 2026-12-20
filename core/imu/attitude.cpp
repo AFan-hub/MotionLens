@@ -23,7 +23,7 @@ bool Stationary::add(const Sample& s)
         reset();
     last_ = s.ns;
     if (std::abs(s.a.norm() / gravity - 1) > 0.08 || s.w.norm() * deg > 8 ||
-        (count_ && ((s.a - a_).norm() > 0.045 * gravity ||
+        (count_ && ((s.a - a_).norm() > 0.060 * gravity ||
                     (s.w - w_).norm() * deg > 1.8))) {
         reset();
         return false;
@@ -38,7 +38,7 @@ bool Stationary::add(const Sample& s)
     w2_ += dw.dot(s.w - w_);
     if (count_ < target_)
         return false;
-    if (std::sqrt(a2_ / count_) > 0.012 * gravity ||
+    if (std::sqrt(a2_ / count_) > 0.020 * gravity ||
         std::sqrt(w2_ / count_) * deg > 0.5) {
         reset();
         return false;

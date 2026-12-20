@@ -41,7 +41,7 @@ sudo ./apps/attitude
 
 ## 实验 5 · 运动相机控制台
 
-先退出单独的推流程序、attitude 和 iio_live。需要实验 3 已编译的内核模块，以及能用 /usr/bin/python3 导入的 Picamera2 和 Flask。
+先退出单独的推流程序、attitude 和 iio_live。需要实验 3 已编译的内核模块，以及能用 /usr/bin/python3 导入的 Picamera2、Flask、NumPy、SciPy 和支持 aruco.CharucoDetector 的 OpenCV。
 
 ```bash
 cd ~/linux_driver
@@ -66,7 +66,17 @@ sudo systemctl stop motionlens-web
 - 在同一 Picamera2 请求里读取图像、序号、SensorTimestamp 和 ExposureTime。IIO 使用 CLOCK_BOOTTIME。按[树莓派 Picamera2 手册第 6.4.1 节](https://pip-assets.raspberrypi.com/categories/659-raspberry-pi-high-quality-camera/documents/RP-008156-DS-7-picamera2-manual.pdf#page=39)，采用首行曝光中点估计值。目标时间（ns）为 SensorTimestamp − ExposureTime（μs）× 500 + 偏移（μs）× 1000。
 - `dashboard/timeline.py` 最多缓存 1024 个有效姿态。按时间查找前后样本，四元数用最短弧 SLERP，六轴读数用线性插值。最多等待后样本 55 ms。超过 1.5 个标称周期的间隙、积分中断和重新标定不能跨越。匹配失败时继续传图并报告原因，不外推。
 - `/frames` 每包依次为两个大端 uint32 长度、UTF-8 JSON 和 JPEG。浏览器解码完成后同时显示图像和姿态。慢客户端可以跳过整包。`/sync` 提供服务端最新一帧的元数据，暂停网页不会暂停该接口。
-- 当前未标定传感器间固定时延，`MOTIONLENS_OFFSET_US` 默认 0。实测后可在启动时设置，正数表示取更晚的 IMU 姿态。每帧只匹配一个时刻，未做滚动快门逐行校正或相机与 IMU 的空间外参标定。
+- 首次使用时，`MOTIONLENS_OFFSET_US` 默认 0。实测后可在启动时设置，正数表示取更晚的 IMU 姿态。每帧只匹配一个时刻，未做滚动快门逐行校正或相机与 IMU 的空间外参标定。
+
+## 实验 7 · 相机与 IMU 联合标定
+
+通过 `./dashboard/start.sh` 启动，在首页选择「联合标定」，或者访问 `/calibration.html`。建议用固定的平面显示器全屏显示 ChArUco 图案，关闭自动旋转。只移动绑在一起的相机和 IMU，避免排线拉扯。保持图案比例不变。
+
+1. 静止约 3 秒完成陀螺仪零偏标定。点①采集 14 个视角，分别改变距离和倾角，覆盖画面中心和四角。每次停稳约一秒，观察页面计数。OpenCV 求解 1280 × 720 模式下的内参矩阵 K 和畸变系数，检查重投影误差及覆盖度。
+2. 内参通过后点②。在 22 秒内绕多个轴交替转动、减速、反向，前后各一轮，图案保持在取景框内。避免匀速单轴旋转。若只有运动环节失败，可以单独重试②。
+3. `dashboard/calibration.py` 用 PnP 估计相机相对固定标定板的旋转，积分已扣零偏的角速度。根据约 180 ms 窗口内的相对旋转，拟合 IMU 到相机的旋转矩阵与 ±80 ms 范围内的有效偏移。拒绝跨采样间断的窗口。前后两段估计不一致时拒绝保存，可能涉及安装松动、画面模糊、样本缺失或运动不充分。
+
+通过后原子写入 `dashboard/calibration.local.json`，不提交 Git。K 和畸变用于当前成像模式，`R_cam_from_imu` 把 IMU 轴转到 OpenCV 相机轴（右、下、前）。不估计平移。时延相对实验 6 的首行曝光中点，包含当前成像模式和传感器处理的影响，不能直接当作硬件触发时延。通过后立即应用时延，重启时按 IMU 型号、采样率和配置尺寸匹配，显式环境变量优先。修改安装、相机、镜头或成像模式后必须重新标定，程序无法识别同型号器件的更换。
 
 ## 相机
 

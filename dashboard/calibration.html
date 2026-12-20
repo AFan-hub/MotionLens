@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MotionLens · 相机与 IMU 联合标定</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2fa;color:#1b2942;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
+main{display:grid;grid-template-columns:1fr clamp(280px,24vw,370px);min-height:100dvh}
+.target{display:grid;place-items:center;background:white}
+.target img{width:min(91%,127vh);height:auto}
+aside{padding:clamp(14px,1.6vw,30px);display:flex;flex-direction:column;gap:13px;justify-content:center}
+a{color:#305bf2;text-decoration:none}h1,p{margin:0}h1{font-size:22px}p{color:#52637d}
+#view{width:100%;aspect-ratio:16/9;display:block;background:#1e2e48;border-radius:12px}
+#card{padding:14px;background:white;border-radius:14px;box-shadow:0 4px 25px #243b6c09}
+#state{font-size:17px;color:#2355dc}
+#note{font-size:14px;margin-top:6px}#stats{font-family:Consolas,monospace;font-size:13px;white-space:pre-line}
+progress{width:100%;accent-color:#295be3;margin:7px 0;height:9px;display:block}
+button{background:#365bf1;color:white;border:0;font:inherit;border-radius:9px;padding:10px;cursor:pointer}
+button:disabled{background:#dce4f6;color:#7887a2;cursor:default}
+#stop{background:#fae3df;color:#943f31}
+@media(max-width:740px){main{display:block}.target{padding:4vw 0}aside{gap:10px}#view{max-width:200px}}
+</style>
+<main>
+<div class="target"><img src="/cal/board.png" alt="10 × 7 ChArUco 标定图"></div>
+<aside>
+<a href="/">← MotionLens · 返回监测</a>
+<h1>相机与 IMU 联合标定</h1>
+<img id="view" src="/stream" alt="相机预览">
+<div id="card"><b id="state">等待连接</b><progress value="0" max="1"></progress><p id="note"></p><div id="stats"></div></div>
+<p>固定屏幕，建议按 F11 全屏。让相机看到左侧图案，先静置模组 3 秒。采集时保持屏幕位置不变。</p>
+<button id="lens">① 采集 14 个静止视角</button>
+<p>让图案占画面约一半。改变距离、四角位置和左右、上下倾角，每个视角停稳约 1 秒。</p>
+<button id="motion" disabled>② 采集 22 秒连续运动</button>
+<p>两手握住模组，来回小幅转动。每 10 秒做一轮左右、点头、侧倾，重复两轮。让图案一直可见。</p>
+<button id="stop" hidden>停止本轮</button>
+</aside></main>
+<script>
+const el=id=>document.getElementById(id);
+const titles={idle:'准备标定',lens:'内参采集',ready:'内参已求解',motion:'联合采集',busy:'计算中',done:'联合标定完成',error:'未通过'};
+async function update(){
+  try{
+    const s=await (await fetch('/cal/state',{cache:'no-store'})).json();
+    const busy=['lens','motion','busy'].includes(s.stage);
+    el('lens').disabled=busy;el('motion').disabled=busy||!s.can_move;
+    el('stop').hidden=!['lens','motion'].includes(s.stage);
+    el('state').textContent=titles[s.stage];
+    el('note').textContent=s.message;
+    const p=document.querySelector('progress');
+    let text='';
+    p.value=s.stage==='lens'?(s.views||0)/14:s.stage==='motion'?1-(s.left??22)/22:s.can_move?1:0;
+    if(s.stage==='lens')text=(s.views||0)+' / 14 个视角 · '+(s.corners||0)+' 个角点';
+    if(s.stage==='motion')text='剩余 '+(s.left??22)+' 秒 · '+(s.frames||0)+' 帧有效';
+    const k=s.lens||s.result;
+    if(k)text='重投影 RMS '+k.rms_px.toFixed(3)+' px\n焦距 '+k.K[0][0].toFixed(1)+' × '+k.K[1][1].toFixed(1)+' px';
+    if(s.result)text+='\n时延 '+(k.offset_us/1000).toFixed(2)+' ms · 残差 '+k.median_deg.toFixed(2)+'°';
+    el('stats').textContent=text;
+  }catch{el('state').textContent='等待服务恢复';}
+}
+for(const mode of ['lens','motion','stop']){
+  el(mode).onclick=async()=>{
+    const res=await fetch('/cal/'+mode,{method:'POST'});
+    if(!res.ok)el('note').textContent='当前无法开始，请检查上一轮是否结束';
+    await update();
+  };
+}
+update();setInterval(update,450);
+</script></html>

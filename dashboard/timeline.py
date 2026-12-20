@@ -73,7 +73,7 @@ class Timeline:
         if not ts or not exposure:
             return dict(frame, state="metadata")
         # Raspberry Pi SOF marks first pixel readout. Use first-row mid-exposure.
-        target = ts - exposure * 500 + self.offset_us * 1000
+        target = ts - exposure * 500 + frame["offset_us"] * 1000
         frame.update(target_ns=target, t=target / 1e6)
         if not 0 <= clock_gettime_ns(CLOCK_BOOTTIME) - ts < 1_000_000_000:
             return dict(frame, state="clock")

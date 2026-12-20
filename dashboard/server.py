@@ -17,8 +17,11 @@ host = sys.argv[2]
 offset = int(os.environ.get("MOTIONLENS_OFFSET_US", "0"))
 if not user.pw_uid or abs(offset) > 100000:
     sys.exit("Select a normal user and a timing offset within +/-100000 us")
+sensor, rate = None, None
 for dev in Path("/sys/bus/iio/devices").glob("iio:device*"):
     if (dev / "name").read_text().strip().startswith("motionlens_mpu"):
+        sensor = (dev / "name").read_text().strip().removeprefix("motionlens_")
+        rate = int((dev / "sampling_frequency").read_text())
         if (dev / "current_timestamp_clock").read_text().strip() != "boottime":
             sys.exit("MotionLens requires IIO current_timestamp_clock=boottime")
 
@@ -32,11 +35,15 @@ os.environ.update(HOME=user.pw_dir, USER=user.pw_name, LOGNAME=user.pw_name)
 sys.path[:0] = [str(root / "tools/camera"), str(root / "dashboard")]
 import mjpeg_server as cam
 from timeline import Timeline
+from calibration import register, load_profile
 from picamera2.encoders import JpegEncoder
 from flask import Flask, Response, abort, request, send_from_directory
 
 app = Flask(__name__, static_folder=None)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
+saved = load_profile(sensor, rate)
+if saved and "MOTIONLENS_OFFSET_US" not in os.environ:
+    offset = int(saved["offset_us"])
 timeline = Timeline(offset)
 last_reset = 0.0
 command_lock = threading.Lock()
@@ -67,6 +74,7 @@ class Latest:
 
 
 raw, paired, imu = Latest(), Latest(), Latest()
+register(app, paired, timeline, saved)
 
 
 def read_imu():
@@ -145,7 +153,7 @@ def calibrate():
 @app.get("/")
 @app.get("/<name>")
 def page(name="index.html"):
-    if name not in ("index.html", "style.css", "app.js", "board.js"):
+    if name not in ("index.html", "calibration.html", "style.css", "app.js", "board.js"):
         abort(404)
     return send_from_directory(root / "dashboard", name, max_age=0)
 
