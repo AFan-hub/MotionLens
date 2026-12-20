@@ -60,3 +60,4 @@ experiments/**/results/*
 /tools/imu/iio_live
 
 /apps/attitude
+/apps/telemetry

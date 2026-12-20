@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MotionLens · 实时监测</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<header><div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#385df5"/><g stroke="white" fill="none" stroke-width="3.5" stroke-linecap="round"><path d="M8 21a12 12 0 0 1 19-11M32 19A12 12 0 0 1 13 30"/><path d="m14 22 5-7 3 10 4-7"/></g></svg>MotionLens</div>
+  <div class="divider"></div><span class="subtitle">运动相机控制台</span>
+  <div id="status" class="push">正在连接</div><span class="machine"><i data-icon="chip"></i>Raspberry Pi 5</span>
+</div></header>
+<main class="wrap">
+  <div class="bar tools">
+    <h1>实时监测</h1><time class="push"></time>
+    <button id="pause"><i data-icon="pause"></i>暂停显示</button>
+    <button id="calibrate" class="primary" disabled><i data-icon="target"></i>重新标定</button>
+  </div>
+  <div class="panels">
+    <section class="camera">
+      <div class="bar title"><i data-icon="camera"></i><h2>相机预览</h2><span class="tag">OV5647</span>
+        <span class="push mono" id="size">—</span></div>
+      <div class="view" id="view">
+        <img id="stream" src="/stream" alt="等待相机画面">
+        <canvas id="freeze" hidden></canvas>
+        <div id="live">连接中</div>
+        <div class="bar overlay"><b id="fps">— FPS</b>
+          <button class="push" id="snap" title="保存当前帧" aria-label="保存当前帧"><i data-icon="snap"></i></button>
+          <button id="expand" title="切换全屏" aria-label="切换全屏"><i data-icon="expand"></i></button></div>
+      </div>
+    </section>
+    <section class="pose">
+      <div class="bar title"><i data-icon="cube"></i><h2>三维姿态</h2><span class="tag sensor">IMU</span>
+        <button class="push quiet" id="zero" disabled><i data-icon="reset"></i>姿态归零</button>
+      </div>
+      <div class="space">
+        <canvas id="board" aria-label="实时姿态模型"></canvas>
+        <span id="reference">相对初始位置</span>
+        <button class="quiet" id="orbit" title="恢复默认视角" aria-label="恢复默认视角"><i data-icon="focus"></i></button>
+        <div id="waiting">等待传感器</div>
+      </div>
+      <div class="metrics">
+        <div><label>横滚 <small>Roll</small></label><b>—</b></div>
+        <div><label>俯仰 <small>Pitch</small></label><b>—</b></div>
+        <div><label>偏航 <small>Yaw</small></label><b>—</b></div>
+      </div>
+    </section>
+  </div>
+  <section class="signals">
+    <div class="bar title"><i data-icon="pulse"></i><h2>六轴波形</h2><span id="rate" class="tag">— Hz</span>
+      <div class="push periods" aria-label="显示时长">
+        <button data-sec="5">5 s</button><button data-sec="10" class="active">10 s</button><button data-sec="30">30 s</button>
+      </div>
+    </div>
+    <div class="charts">
+      <article><div class="bar"><h3>角速度 <small>°/s</small></h3><div class="legend"></div></div><canvas id="g"></canvas></article>
+      <article><div class="bar"><h3>加速度 <small>m/s²</small></h3><div class="legend"></div></div><canvas id="a"></canvas></article>
+    </div>
+  </section>
+</main>
+<div id="notice" role="status"></div>
+<script src="/board.js"></script>
+<script src="/app.js"></script>
+</html>

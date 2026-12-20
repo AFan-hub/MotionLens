@@ -3,7 +3,7 @@ IMU_DIR := $(CURDIR)/kernel/imu/iio
 CFLAGS ?= -O2 -Wall -Wextra
 
 .PHONY: all imu clean
-all: imu tools/imu/iio_live kernel/dts/motionlens-imu.dtbo apps/attitude
+all: imu tools/imu/iio_live kernel/dts/motionlens-imu.dtbo apps/attitude apps/telemetry
 
 imu:
 	$(MAKE) -C $(KDIR) M=$(IMU_DIR) modules
@@ -16,7 +16,7 @@ kernel/dts/motionlens-imu.dtbo: kernel/dts/motionlens-imu-overlay.dts
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(IMU_DIR) clean
-	$(RM) tools/imu/iio_live kernel/dts/motionlens-imu.dtbo apps/attitude
+	$(RM) tools/imu/iio_live kernel/dts/motionlens-imu.dtbo apps/attitude apps/telemetry
 
-apps/attitude: apps/attitude.cpp core/imu/attitude.cpp core/imu/attitude.hpp core/imu/iio_source.hpp
+apps/attitude apps/telemetry: apps/%: apps/%.cpp core/imu/attitude.cpp core/imu/attitude.hpp core/imu/iio_source.hpp
 	$(CXX) -std=c++17 -O2 -Wall -Wextra $(CXXFLAGS) -Icore $(filter %.cpp,$^) -o $@ $(shell pkg-config --cflags --libs eigen3 libiio)
