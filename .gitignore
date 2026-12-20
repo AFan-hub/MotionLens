@@ -58,3 +58,5 @@ experiments/**/results/*
 *.dtbo
 
 /tools/imu/iio_live
+
+/apps/attitude
