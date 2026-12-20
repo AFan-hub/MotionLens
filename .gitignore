@@ -56,3 +56,5 @@ experiments/**/results/*
 
 # Device tree
 *.dtbo
+
+/tools/imu/iio_live

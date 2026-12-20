@@ -1,0 +1,6 @@
+obj-m := motionlens_imu.o
+# Ubuntu raspi has the newer three-argument timestamp helper on 6.8.
+ml_ts_header := $(srctree)/include/linux/iio/common/inv_sensors_timestamp.h
+ifneq ($(shell grep -A1 'void inv_sensors_timestamp_interrupt' $(ml_ts_header) | grep fifo_period),)
+ccflags-y += -DML_TIMESTAMP_HAS_FIFO_PERIOD
+endif
