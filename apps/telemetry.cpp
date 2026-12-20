@@ -28,7 +28,8 @@ int main()
         std::optional<Stationary> still(std::in_place, hz);
         std::optional<Attitude> filter;
         Vec3 bias = Vec3::Zero();
-        int batch = 0;
+        // Export the full-rate history. Only the legacy SSE endpoint decimates.
+        unsigned segment = 0;
         while (!stopping) {
             const Sample s = imu.next();
             if (!filter) {
@@ -38,12 +39,9 @@ int main()
                     filter.emplace(init, hz, s);
                 }
             } else if (!filter->update(s)) {
+                ++segment;  // Never interpolate across a skipped integration step.
                 continue;
             }
-            // Integrate every sample, decimate only the display path.
-            if (++batch < hz / 25)
-                continue;
-            batch = 0;
             pollfd command{STDIN_FILENO, POLLIN, 0};
             if (poll(&command, 1, 0) > 0) {
                 char c;
@@ -55,7 +53,8 @@ int main()
                     still.emplace(hz);
                 }
             }
-            std::printf("{\"t\":%.3f,\"hz\":%d,\"sensor\":\"%s\",\"epoch\":%u,",
+            std::printf("{\"ns\":%lld,\"segment\":%u,", (long long)s.ns, segment);
+            std::printf("\"t\":%.3f,\"hz\":%d,\"sensor\":\"%s\",\"epoch\":%u,",
                         s.ns * 1e-6, hz, imu.name() + sizeof("motionlens_") - 1, epoch);
             if (!filter) {
                 std::printf("\"progress\":%d}\n", 100 * still->count() / still->target());

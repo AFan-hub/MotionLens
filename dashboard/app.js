@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 const icons = {
+  sync:'M3 11a9 9 0 0 1 15-6l3 3V3m0 5h-5M21 13a9 9 0 0 1-15 6l-3-3v5m0-5h5',
   chip:'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   pause:'M8 5v14 M16 5v14', play:'M6 4l13 8-13 8z',
   target:'M12 2v4m0 12v4M2 12h4m12 0h4 M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
@@ -15,10 +16,10 @@ function icon(key){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[key]+'"/></svg>';
 }
 document.querySelectorAll('i').forEach(i=>i.innerHTML=icon(i.dataset.icon));
-const stream=$('stream'), freeze=$('freeze'), drawBoard=boardView($('board'));
+const stream=$('stream'), drawBoard=boardView($('board'));
 const metrics=document.querySelectorAll('.metrics b');
 let paused=false, online=false, camera=false, latest, base, epoch, windowSec=10, samples=[];
-let timeout, toast, received=0, fps=0;
+let toast, received=0, fps=0;
 function notify(message){
   $('notice').textContent=message;
   clearTimeout(toast);
@@ -75,51 +76,121 @@ function render(){
   } else metrics.forEach(el=>el.textContent='—');
   chart('g',0);chart('a',1);
 }
+const labels={
+  matched:'已对齐', calibrating:'正在标定', offline:'IMU 离线', metadata:'缺少帧时间',
+  history:'等待历史样本', late:'等待后样本', gap:'采样中断', clock:'时钟异常'
+};
 function status(){
-  const ok=online&&camera;
-  $('status').classList.toggle('good',ok&&!paused);
-  $('status').textContent=paused?'显示已暂停':!online?'IMU 等待数据':!camera?'相机连接中':latest?.q?'设备在线':'正在标定';
+  const ok=online&&camera&&latest?.state==='matched';
+  $('status').classList.toggle('good',!!ok&&!paused);
+  $('status').textContent=paused?'显示已暂停':!camera?'相机连接中':ok?'设备在线':labels[latest?.state]||'等待数据';
   $('live').textContent=paused?'已暂停':camera?'LIVE':'连接中';
   $('live').classList.toggle('hold',paused||!camera);
-  $('zero').disabled=$('calibrate').disabled=paused||!online||!latest?.q;
-  $('pause').disabled=!paused&&(!latest?.q||!camera);
+  $('zero').disabled=paused||!ok;
+  $('calibrate').disabled=paused||!online||latest?.state==='calibrating';
+  $('pause').disabled=!paused&&!camera;
   $('snap').disabled=!paused&&!camera;
   if(paused) return;
   $('fps').textContent=fps.toFixed(1)+' FPS';
-  $('waiting').hidden=online&&!!latest?.q;
-  $('waiting').textContent=online?'请保持静止 · 标定 '+(latest?.progress??0)+'%':'等待 IMU 数据…';
+  $('waiting').hidden=!!ok;
+  const s=latest;
+  const reason=labels[s?.state]||'等待画面';
+  $('waiting').textContent=s?.state==='calibrating'?'请保持静止 · 标定 '+s.progress+'%':reason;
+  $('match').textContent=reason;
+  $('match').classList.toggle('ok',!!ok);
+  $('seq').textContent=s?'#'+s.frame:'—';
+  $('exposure').textContent=s?.exposure_us?(s.exposure_us/1000).toFixed(2)+' ms':'—';
+  $('marker').hidden=!ok;
+  if(ok){
+    $('marker').style.left=100*s.alpha+'%';
+    $('before').textContent='−'+((s.target_ns-s.left_ns)/1e6).toFixed(2)+' ms';
+    $('after').textContent='+'+((s.right_ns-s.target_ns)/1e6).toFixed(2)+' ms';
+  } else $('before').textContent=$('after').textContent='—';
 }
-function offline(){
-  online=false;
-  if(!paused){latest=null;samples=[];render();}
-  status();
-}
-const events=new EventSource('/imu');
-events.onerror=offline;
-events.onmessage=({data})=>{
-  const s=JSON.parse(data);
-  if(s.offline) return offline();
-  clearTimeout(timeout);timeout=setTimeout(offline,1500);
-  online=true;
-  if(paused) return;
-  const update=!latest || !!latest.q!==!!s.q || epoch!==s.epoch || !s.q;
-  if(epoch!==s.epoch || s.t<received || !s.q){
+function present(s,bitmap){
+  const ctx=stream.getContext('2d');
+  if(stream.width!==bitmap.width || stream.height!==bitmap.height){
+    stream.width=bitmap.width;stream.height=bitmap.height;
+  }
+  ctx.drawImage(bitmap,0,0);
+  camera=true; online=!!s.hz;
+  if(s.epoch!==undefined && (epoch!==s.epoch || s.t<received || s.state==='calibrating')){
     epoch=s.epoch; base=null;samples=[];
     $('reference').textContent='相对初始位置';
   }
-  received=s.t;latest=s;
+  latest=s;
   if(s.q){
+    received=s.t;
     if(!base)base=s.q;
     samples.push(s);
-    while(samples.length>800 || s.t-samples[0].t>30000) samples.shift();
+    while(samples.length>960 || s.t-samples[0].t>30000) samples.shift();
   }
-  if(update){
-    $('rate').textContent=s.hz+' Hz';
-    document.querySelector('.sensor').textContent=s.sensor.toUpperCase();
-    status();
+  $('rate').textContent=s.hz?s.hz+' Hz':'— Hz';
+  if(s.sensor) document.querySelector('.sensor').textContent=s.sensor.toUpperCase();
+  status();render();
+}
+
+// Decode only whole pairs. With a slow GPU the next pending frame can be
+// replaced, but a JPEG is never displayed beside another frame's attitude.
+let pending, decoding=false, generation=0;
+async function decode(){
+  if(decoding) return;
+  decoding=true;
+  try{
+    while(pending){
+      const {info,jpeg,version}=pending;
+      pending=null;
+      let bitmap;
+      try{
+        bitmap=await createImageBitmap(new Blob([jpeg],{type:'image/jpeg'}));
+        if(!paused && version===generation) present(info,bitmap);
+      }catch(e){console.warn('Frame decode', e);}
+      finally{bitmap?.close();}
+    }
+  }finally{decoding=false;}
+}
+async function connect(){
+  const ctrl=new AbortController();
+  const decoder=new TextDecoder();
+  let timer;
+  function watchdog(){
+    clearTimeout(timer); timer=setTimeout(()=>ctrl.abort(),3500);
   }
-  render();
-};
+  try{
+    watchdog();
+    const res=await fetch('/frames',{cache:'no-store',signal:ctrl.signal});
+    if(!res.ok) throw Error('HTTP '+res.status);
+    const reader=res.body.getReader();
+    let bytes=new Uint8Array(0);
+    while(true){
+      const {done,value}=await reader.read();
+      if(done) break;
+      const chunk=new Uint8Array(bytes.length+value.length);
+      chunk.set(bytes);chunk.set(value,bytes.length);bytes=chunk;
+      while(bytes.length>=8){
+        const view=new DataView(bytes.buffer,bytes.byteOffset,8);
+        const meta=view.getUint32(0), size=view.getUint32(4);
+        if(meta>16384 || size>4194304 || !size) throw Error('Invalid frame header');
+        const end=8+meta+size;
+        if(bytes.length<end) break;
+        watchdog();
+        if(!paused){
+          pending={info:JSON.parse(decoder.decode(bytes.subarray(8,8+meta))),
+                   jpeg:bytes.subarray(8+meta,end), version:generation};
+          decode();
+        }
+        bytes=bytes.subarray(end);
+      }
+    }
+  }catch(e){console.warn('Reconnecting',e);}
+  finally{
+    clearTimeout(timer);ctrl.abort(); generation++;pending=null;
+    camera=online=false;
+    if(!paused){latest=null;samples=[];render();}
+    status();setTimeout(connect,1000);
+  }
+}
+connect();
 $('zero').onclick=()=>{
   base=latest.q;
   $('reference').textContent='相对归零位置';
@@ -139,34 +210,27 @@ document.querySelectorAll('.periods button').forEach(button=>{
     button.classList.add('active');windowSec=Number(button.dataset.sec);render();
   };
 });
-function grab(){
-  freeze.width=stream.naturalWidth;freeze.height=stream.naturalHeight;
-  freeze.getContext('2d').drawImage(stream,0,0);
-}
 $('pause').onclick=()=>{
-  if(!paused) grab();
-  paused=!paused;stream.hidden=paused;freeze.hidden=!paused;
+  paused=!paused;generation++;pending=null;
   $('pause').innerHTML=paused?'<i>'+icon('play')+'</i>继续显示':'<i>'+icon('pause')+'</i>暂停显示';
-  if(!paused&&!online) offline();
+  if(!paused){latest=null;camera=online=false;}
   status();
 };
 $('snap').onclick=()=>{
-  if(!paused) grab();
   const link=document.createElement('a');
-  link.href=freeze.toDataURL('image/jpeg',.96);link.download='MotionLens-'+Date.now()+'.jpg';link.click();
+  link.href=stream.toDataURL('image/jpeg',.96);link.download='MotionLens-'+latest.frame+'-'+Date.now()+'.jpg';link.click();
 };
 $('expand').onclick=async()=>{
   try{if(document.fullscreenElement) await document.exitFullscreen();else await $('view').requestFullscreen();}
   catch{notify('浏览器未允许全屏');}
 };
-stream.onerror=()=>{camera=false;status();setTimeout(()=>stream.src='/stream',2000);};
 async function refresh(){
   document.querySelector('time').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false});
   try{
     const data=await (await fetch('/fps',{cache:'no-store',signal:AbortSignal.timeout(2500)})).json();
-    fps=data.fps;camera=fps>0&&stream.naturalWidth>0;
+    fps=data.fps;
     $('size').textContent=data.width+' × '+data.height;
-  }catch{camera=false;fps=0;}
+  }catch{fps=0;}
   status();setTimeout(refresh,1000);
 }
 window.onresize=render;

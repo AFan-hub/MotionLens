@@ -11,5 +11,6 @@ fi
 make apps/telemetry
 sudo ./tools/imu/switch.sh iio
 sudo systemd-run --collect --unit=motionlens-web --working-directory="$PWD" \
+    --setenv="MOTIONLENS_OFFSET_US=${MOTIONLENS_OFFSET_US:-0}" \
     /usr/bin/python3 -I dashboard/server.py "$(id -un)" "$host"
 echo "http://$host:8000"

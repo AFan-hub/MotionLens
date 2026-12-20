@@ -21,8 +21,7 @@
       <div class="bar title"><i data-icon="camera"></i><h2>相机预览</h2><span class="tag">OV5647</span>
         <span class="push mono" id="size">—</span></div>
       <div class="view" id="view">
-        <img id="stream" src="/stream" alt="等待相机画面">
-        <canvas id="freeze" hidden></canvas>
+        <canvas id="stream" width="1280" height="720" aria-label="逐帧对齐的实时视频"></canvas>
         <div id="live">连接中</div>
         <div class="bar overlay"><b id="fps">— FPS</b>
           <button class="push" id="snap" title="保存当前帧" aria-label="保存当前帧"><i data-icon="snap"></i></button>
@@ -46,6 +45,16 @@
       </div>
     </section>
   </div>
+  <section class="syncbar" aria-label="帧同步信息">
+    <div class="bar"><i data-icon="sync"></i><h2>帧同步</h2><strong id="match">连接中</strong></div>
+    <div class="syncnum">相机帧 <b id="seq">—</b></div>
+    <div class="syncnum">曝光时长 <b id="exposure">—</b></div>
+    <div class="interval" title="竖线代表首行曝光中点（含设置的偏移），两端为参与插值的 IMU 样本。左右数值为时间差。">
+      <span>IMU 前样本</span><b id="before">—</b>
+      <div class="track"><div id="marker" hidden></div></div>
+      <b id="after">—</b><span>后样本</span>
+    </div>
+  </section>
   <section class="signals">
     <div class="bar title"><i data-icon="pulse"></i><h2>六轴波形</h2><span id="rate" class="tag">— Hz</span>
       <div class="push periods" aria-label="显示时长">
