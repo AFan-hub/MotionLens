@@ -66,14 +66,11 @@ class Timeline:
             self.changed.notify_all()
 
     def match(self, sequence, metadata):
-        ts = metadata.get("SensorTimestamp", 0)
-        exposure = metadata.get("ExposureTime", 0)
-        frame = dict(frame=sequence, sensor_ns=ts, exposure_us=exposure,
-                     offset_us=self.offset_us)
-        if not ts or not exposure:
+        ts = metadata["sensor_ns"]
+        frame = dict(metadata, frame=sequence, offset_us=self.offset_us)
+        if not ts or not frame["reference_ns"]:
             return dict(frame, state="metadata")
-        # Raspberry Pi SOF marks first pixel readout. Use first-row mid-exposure.
-        target = ts - exposure * 500 + frame["offset_us"] * 1000
+        target = frame["reference_ns"] + frame["offset_us"] * 1000
         frame.update(target_ns=target, t=target / 1e6)
         if not 0 <= clock_gettime_ns(CLOCK_BOOTTIME) - ts < 1_000_000_000:
             return dict(frame, state="clock")

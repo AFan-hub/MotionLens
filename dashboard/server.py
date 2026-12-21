@@ -36,12 +36,13 @@ sys.path[:0] = [str(root / "tools/camera"), str(root / "dashboard")]
 import mjpeg_server as cam
 from timeline import Timeline
 from calibration import register, load_profile
-from picamera2.encoders import JpegEncoder
+from video import Camera
 from flask import Flask, Response, abort, request, send_from_directory
 
 app = Flask(__name__, static_folder=None)
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
-saved = load_profile(sensor, rate)
+camera = Camera(root)
+saved = load_profile(sensor, rate, camera)
 if saved and "MOTIONLENS_OFFSET_US" not in os.environ:
     offset = int(saved["offset_us"])
 timeline = Timeline(offset)
@@ -74,7 +75,7 @@ class Latest:
 
 
 raw, paired, imu = Latest(), Latest(), Latest()
-register(app, paired, timeline, saved)
+register(app, paired, timeline, saved, camera)
 
 
 def read_imu():
@@ -160,25 +161,17 @@ def page(name="index.html"):
 
 app.add_url_rule("/stream", view_func=cam.stream)
 app.add_url_rule("/fps", view_func=cam.fps)
-cam.ARGS.update(width=1280, height=720, fps=30)
-encoder = JpegEncoder(q=85)
+cam.ARGS.update(width=camera.size[0], height=camera.size[1], fps=30)
 
 
-def on_frame(req):
-    # Own the pixels and metadata together before Picamera2 recycles the request.
-    jpeg = encoder.encode_func(req, "main")
-    raw.publish((req.request.sequence, req.get_metadata(), jpeg))
+def on_frame(sequence, metadata, jpeg):
+    raw.publish((sequence, metadata, jpeg))
     cam.output.write(jpeg)
 
 
-camera = cam.Picamera2()
-camera.configure(camera.create_video_configuration(
-    main={"size": (cam.ARGS["width"], cam.ARGS["height"]), "format": "YUV420"},
-    controls={"FrameRate": cam.ARGS["fps"]}))
-camera.post_callback = on_frame
 for fn in (read_imu, synchronize):
     threading.Thread(target=fn, daemon=True).start()
-camera.start()
+camera.start(on_frame)
 try:
     with raw.condition:
         if not raw.condition.wait_for(lambda: raw.value is not None, timeout=4):
@@ -187,6 +180,5 @@ try:
     worker.stdin.flush()
     app.run(host=host, port=8000, threaded=True, debug=False, use_reloader=False)
 finally:
-    camera.stop()
     camera.close()
     worker.stdin.close()

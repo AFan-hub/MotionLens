@@ -24,9 +24,6 @@ import time
 from collections import deque
 
 from flask import Flask, Response, jsonify
-from picamera2 import Picamera2
-from picamera2.encoders import MJPEGEncoder
-from picamera2.outputs import FileOutput
 
 
 class FpsMeter:
@@ -152,6 +149,9 @@ def fps_logger():
 
 
 def main():
+    from picamera2 import Picamera2
+    from picamera2.encoders import MJPEGEncoder
+    from picamera2.outputs import FileOutput
     p = argparse.ArgumentParser(description="Pi 5 OV5647 MJPEG stream server")
     p.add_argument("width", nargs="?", type=int, default=1280)
     p.add_argument("height", nargs="?", type=int, default=720)

@@ -26,6 +26,7 @@ button:disabled{background:#dce4f6;color:#7887a2;cursor:default}
 <aside>
 <a href="/">← MotionLens · 返回监测</a>
 <h1>相机与 IMU 联合标定</h1>
+<b id="model"></b>
 <img id="view" src="/stream" alt="相机预览">
 <div id="card"><b id="state">等待连接</b><progress value="0" max="1"></progress><p id="note"></p><div id="stats"></div></div>
 <p>固定屏幕，建议按 F11 全屏。让相机看到左侧图案，先静置模组 3 秒。采集时保持屏幕位置不变。</p>
@@ -64,5 +65,6 @@ for(const mode of ['lens','motion','stop']){
     await update();
   };
 }
+fetch('/cal/camera').then(r=>r.json()).then(d=>el('model').textContent=d.camera+' · '+d.size.join(' × '));
 update();setInterval(update,450);
 </script></html>

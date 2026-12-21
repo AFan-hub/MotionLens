@@ -62,3 +62,6 @@ experiments/**/results/*
 /apps/attitude
 /apps/telemetry
 /dashboard/calibration.local.json
+
+/tools/camera/uvc_capture
+/dashboard/calibration.usb-*.json

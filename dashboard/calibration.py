@@ -2,43 +2,41 @@
 import json
 import threading
 import time
-from pathlib import Path
 
 import cv2 as cv
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation as R, Slerp
 
-SIZE = (1280, 720)
 BOARD = cv.aruco.CharucoBoard((10, 7), 1., .73, cv.aruco.getPredefinedDictionary(cv.aruco.DICT_4X4_50))
 POINTS = BOARD.getChessboardCorners()
-PROFILE = Path(__file__).with_name("calibration.local.json")
 VIEWS = 14
 SECONDS = 22
 
 
-def intrinsics(views):
+def intrinsics(views, size):
+    scale = size[0] / 1280
     objects, pixels = zip(*views)
     # Constrain the poorly observed 3rd radial term. Keep two tangential terms.
-    rms, k, dist, rv, tv = cv.calibrateCamera(list(objects), list(pixels), SIZE,
+    rms, k, dist, rv, tv = cv.calibrateCamera(list(objects), list(pixels), size,
                                              None, None, flags=cv.CALIB_FIX_K3)
     errors = []
     for xyz, uv, r, t in zip(objects, pixels, rv, tv):
         pred = cv.projectPoints(xyz, r, t, k, dist)[0].reshape(-1, 2)
         errors.append(np.sqrt(np.mean(np.sum((pred - uv) ** 2, axis=1))))
     worst = int(np.argmax(errors))
-    if len(views) > 11 and errors[worst] > max(1., 2 * np.median(errors)):
-        return intrinsics(views[:worst] + views[worst + 1:])
+    if len(views) > 11 and errors[worst] > max(scale, 2 * np.median(errors)):
+        return intrinsics(views[:worst] + views[worst + 1:], size)
     normals = R.from_rotvec(np.array(rv).reshape(-1, 3)).as_matrix()[:, :2, 2]
     if np.linalg.svd(normals - normals.mean(0), compute_uv=False)[1] < .23:
         raise ValueError("倾角变化不足，请分别左右斜拍和上下斜拍")
     hull = cv.convexHull(np.vstack(pixels))
-    if cv.contourArea(hull) < .35 * np.prod(SIZE):
+    if cv.contourArea(hull) < .35 * np.prod(size):
         raise ValueError("覆盖不足，请让角点分布到取景框四周")
-    if not (0 <= rms < 1.2 and 300 < k[0,0] < 2400 and .85 < k[0,0]/k[1,1] < 1.15
-            and abs(k[0,2]-640) < 180 and abs(k[1,2]-360) < 130 and np.isfinite(dist).all()):
+    if not (0 <= rms < 1.2*scale and 300 < k[0,0]/scale < 2400 and .85 < k[0,0]/k[1,1] < 1.15
+            and abs(k[0,2]/scale-640) < 180 and abs(k[1,2]/scale-360) < 130 and np.isfinite(dist).all()):
         raise ValueError("重投影误差或内参异常，请避免屏幕反光、模糊和拉伸")
-    return dict(size=list(SIZE), K=k.tolist(), distortion=dist.ravel().tolist(),
+    return dict(size=list(size), K=k.tolist(), distortion=dist.ravel().tolist(),
                 rms_px=float(rms), views=len(views))
 
 
@@ -48,7 +46,7 @@ def board_pose(xyz, uv, profile):
     if not ok or t[2, 0] <= 0:
         return None
     pred = cv.projectPoints(xyz, r, t, k, d)[0].reshape(-1, 2)
-    if np.sqrt(np.mean(np.sum((pred - uv)**2, axis=1))) > 2.0:
+    if np.sqrt(np.mean(np.sum((pred - uv)**2, axis=1))) > 2.0 * profile["size"][0] / 1280:
         return None
     return r.ravel()
 
@@ -121,7 +119,8 @@ def fit_alignment(poses, samples):
 
 class Session:
     """One active operator. Images stay in RAM and only solved parameters persist."""
-    def __init__(self, paired, timeline):
+    def __init__(self, paired, timeline, camera):
+        self.camera = camera
         self.paired, self.timeline = paired, timeline
         self.guard = threading.Lock()
         self.profile = None
@@ -157,6 +156,7 @@ class Session:
             self.state = dict(stage="error", message=str(exc)[:140], retry=mode)
 
     def capture(self, mode):
+        scale = self.camera.size[0] / 1280
         lens = mode=="lens"
         views, signatures, poses, samples = [], [], [], []
         last = 0
@@ -194,7 +194,7 @@ class Session:
             if count >= 16:
                 xyz, uv = POINTS[ids.ravel()], corners.reshape(-1,2)
                 area = cv.contourArea(cv.convexHull(uv))
-                if area < 38000:
+                if area < 38000 * scale**2:
                     msg = "请靠近屏幕，放大取景中的图案"
                 elif lens:
                     H = cv.findHomography(xyz[:,:2],uv,0)[0]
@@ -203,7 +203,7 @@ class Session:
                     key = cv.perspectiveTransform(POINTS[[0,8,45,53],None,:2].copy(),H)
                     if np.linalg.norm(meta["g"]) > 4:
                         msg = "换好角度后停稳约一秒"
-                    elif any(np.linalg.norm(key-old)<110 for old in signatures):
+                    elif any(np.linalg.norm(key-old)<110*scale for old in signatures):
                         msg = "换个位置或倾角，再停稳"
                     else:
                         signatures.append(key)
@@ -214,7 +214,7 @@ class Session:
                     pose = board_pose(xyz,uv,self.profile)
                     if pose is not None:
                         # Always solve against the original, uncompensated reference.
-                        poses.append((meta["sensor_ns"]-meta["exposure_us"]*500,pose))
+                        poses.append((meta["reference_ns"],pose))
                         msg = "保持图案可见，交替左右、上下、侧倾"
                     else:
                         msg = "画面模糊，请减慢转动或增加照明"
@@ -226,24 +226,24 @@ class Session:
         if lens:
             if len(views)<VIEWS:
                 raise ValueError("视角不足，采集超时，请重新开始")
-            self.profile = intrinsics(views)
+            self.profile = intrinsics(views, self.camera.size)
             self.state = dict(stage="ready", message="内参通过，请准备连续转动", lens=self.profile)
         else:
             alignment = fit_alignment(poses,samples)
             result = dict(self.profile, **alignment, sensor=samples[-1]["sensor"],
-                          hz=samples[-1]["hz"], camera="ov5647")
-            tmp = PROFILE.with_suffix(".tmp")
+                          hz=samples[-1]["hz"], camera=self.camera.key)
+            tmp = self.camera.profile.with_suffix(".tmp")
             tmp.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
-            tmp.replace(PROFILE)
+            tmp.replace(self.camera.profile)
             self.timeline.offset_us = result["offset_us"]
             self.state = dict(stage="done",message="标定通过，固定时延已生效",result=result)
 
 
-def load_profile(sensor, rate):
+def load_profile(sensor, rate, camera):
     # Never apply another model's result or a measurement for a different ODR.
     try:
-        cfg = json.loads(PROFILE.read_text())
-        if (cfg["camera"] == "ov5647" and cfg["size"] == list(SIZE)
+        cfg = json.loads(camera.profile.read_text())
+        if (cfg["camera"] == camera.key and cfg["size"] == list(camera.size)
                 and cfg["sensor"] == sensor and cfg["hz"] == rate
                 and abs(int(cfg["offset_us"])) <= 80000):
             return cfg
@@ -252,10 +252,14 @@ def load_profile(sensor, rate):
     return None
 
 
-def register(app, paired, timeline, saved):
+def register(app, paired, timeline, saved, camera):
     from flask import Response, request, abort
     lock = threading.Lock()
     session = None
+
+    @app.get("/cal/camera")
+    def camera_info():
+        return dict(camera=camera.label, size=camera.size)
 
     @app.get("/cal/board.png")
     def board():
@@ -277,7 +281,7 @@ def register(app, paired, timeline, saved):
             abort(403)
         with lock:
             if session is None:
-                session = Session(paired,timeline)
+                session = Session(paired,timeline,camera)
             if not session.start(mode):
                 abort(409)
         return "",202

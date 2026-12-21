@@ -99,7 +99,13 @@ function status(){
   $('match').textContent=reason;
   $('match').classList.toggle('ok',!!ok);
   $('seq').textContent=s?'#'+s.frame:'—';
-  $('exposure').textContent=s?.exposure_us?(s.exposure_us/1000).toFixed(2)+' ms':'—';
+  if(s){
+    const usb=s.source!=='CSI';
+    $('model').textContent=usb?'USB · UVC':'OV5647';
+    $('timing').textContent=usb?s.source+' 偏移':'曝光时长';
+    $('exposure').textContent=usb?(s.offset_us/1000).toFixed(2)+' ms':
+      s.exposure_us?(s.exposure_us/1000).toFixed(2)+' ms':'—';
+  }else $('exposure').textContent='—';
   $('marker').hidden=!ok;
   if(ok){
     $('marker').style.left=100*s.alpha+'%';
